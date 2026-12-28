@@ -58,6 +58,45 @@ def show_slots(agent: Agent) -> None:
     console.print("[dim]Изменить слот: /slot <1-5> <url>, например: /slot 3 http://127.0.0.1:8080/v1[/dim]")
 
 
+def run_self_update() -> None:
+    """Обновить nAI через git pull в директории проекта."""
+    import subprocess
+    from pathlib import Path
+
+    repo_dir = Path(__file__).resolve().parent.parent
+    if not (repo_dir / ".git").exists():
+        console.print(
+            "[yellow]Папка проекта не является git-репозиторием.[/yellow]\n"
+            "Скачайте свежий ZIP: https://github.com/kulikoff-ad/nAI/archive/refs/heads/arena/c03d269d-nai.zip"
+        )
+        return
+
+    with console.status("[cyan]Обновление nAI (git pull)...[/cyan]"):
+        proc = subprocess.run(
+            ["git", "pull"],
+            cwd=str(repo_dir),
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+    if proc.returncode != 0:
+        console.print(f"[bold red]Ошибка git pull:[/bold red]\n{proc.stderr.strip()}")
+        return
+
+    console.print(f"[green]✓ git pull выполнен:[/green]\n{proc.stdout.strip()}")
+    with console.status("[cyan]Обновление пакета (pip install -e .)...[/cyan]"):
+        pip_proc = subprocess.run(
+            [sys.executable, "-m", "pip", "install", "-e", str(repo_dir)],
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+    if pip_proc.returncode == 0:
+        console.print("[bold green]✓ nAI успешно обновлён! Перезапустите команду `nai`.[/bold green]")
+    else:
+        console.print(f"[yellow]Предупреждение при pip install -e .:[/yellow]\n{pip_proc.stderr.strip()}")
+
+
 def show_help() -> None:
     table = Table(title="Команды nAI", border_style="cyan")
     table.add_column("Команда", style="bold yellow")
@@ -67,6 +106,7 @@ def show_help() -> None:
     table.add_row("/slots", "Показать 5 слотов / портов с авто-переключением при ошибках")
     table.add_row("/slot <1-5> <url>", "Задать URL/порт для выбранного слота (1..5)")
     table.add_row("/auto", "Включить/выключить авто-выполнение команд без подтверждения")
+    table.add_row("/update", "Обновить nAI с GitHub (git pull + pip install -e .)")
     table.add_row("/clear", "Очистить историю диалога")
     table.add_row("/help", "Показать эту справку")
     table.add_row("/exit", "Выйти из приложения")
@@ -127,6 +167,8 @@ def handle_command(line: str, agent: Agent) -> bool:
         agent.config.save()
         state = "[bold red]ВКЛЮЧЁН (без подтверждений)[/bold red]" if agent.config.auto_approve else "[bold green]ВЫКЛЮЧЕН (с подтверждением)[/bold green]"
         console.print(f"Режим авто-выполнения: {state}")
+    elif cmd == "/update":
+        run_self_update()
     elif cmd == "/clear":
         agent.clear()
         console.print("[green]✓ История диалога очищена.[/green]")
@@ -144,7 +186,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("-m", "--model", help="Модель Pollinations (например openai, claude, deepseek).")
     parser.add_argument("--auto", action="store_true", help="Авто-выполнение без подтверждений.")
     parser.add_argument("--models", action="store_true", help="Показать список моделей Pollinations и выйти.")
+    parser.add_argument("--update", action="store_true", help="Обновить nAI с GitHub (git pull + pip install -e .).")
     args = parser.parse_args(argv)
+
+    if args.update:
+        run_self_update()
+        return 0
 
     config = Config.load()
     if args.model:
