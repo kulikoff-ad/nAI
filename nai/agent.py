@@ -37,6 +37,32 @@ def build_system_prompt() -> str:
     )
 
 
+FAST_LOCAL_SYSTEM_PROMPT = (
+    "Ты — nAI, ИИ-агент управления компьютером. Отвечай кратко на русском.\n"
+    "Если пользователь просит выполнить действие на ПК, ответь ТОЛЬКО одной строкой:\n"
+    "OPEN: <название приложения>\n"
+    "CMD: <команда терминала>\n"
+    "SHOT\n"
+    "Иначе отвечай обычным текстом."
+)
+
+
+def _parse_local_ai_action(text: str) -> tuple[str, dict[str, Any]] | None:
+    """Распознать простую команду управления, которую вернула локальная модель."""
+    first_line = text.strip().splitlines()[0].strip() if text.strip() else ""
+    if first_line.upper().startswith("OPEN:"):
+        app = first_line[5:].strip().strip("\"'")
+        if app:
+            return ("open_app", {"name": app})
+    if first_line.upper().startswith("CMD:"):
+        cmd = first_line[4:].strip().strip("`")
+        if cmd:
+            return ("run_shell", {"command": cmd})
+    if first_line.upper() == "SHOT":
+        return ("screenshot", {})
+    return None
+
+
 class Agent:
     def __init__(self, config: Config, console: Console) -> None:
         self.config = config
@@ -49,11 +75,7 @@ class Agent:
         ]
 
     def clear(self) -> None:
-        prompt = (
-            "Ты — nAI, быстрый локальный ИИ-помощник на macOS. Отвечай кратко на русском."
-            if self.fast_local
-            else build_system_prompt()
-        )
+        prompt = FAST_LOCAL_SYSTEM_PROMPT if self.fast_local else build_system_prompt()
         self.messages = [{"role": "system", "content": prompt}]
 
     def set_model(self, model: str) -> None:
@@ -114,6 +136,17 @@ class Agent:
             tool_calls = assistant_msg.get("tool_calls") or []
 
             if content and not tool_calls:
+                if self.fast_local:
+                    ai_action = _parse_local_ai_action(str(content))
+                    if ai_action is not None:
+                        name, args = ai_action
+                        if confirm_action(self.console, name, args, auto_approve=self.config.auto_approve):
+                            result = execute_tool(name, args)
+                            self.console.print(Panel(result, title=f"[bold green]✓ {name}[/bold green]", border_style="green"))
+                            speak(result, enabled=self.voice_enabled)
+                        else:
+                            self.console.print(f"[yellow]⊘ Пропущено:[/yellow] {name}")
+                        return
                 self.console.print(Markdown(str(content)))
                 speak(str(content), enabled=self.voice_enabled)
                 return
