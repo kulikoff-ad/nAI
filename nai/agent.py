@@ -14,7 +14,8 @@ from rich.panel import Panel
 from .config import Config
 from .pollinations import PollinationsClient, PollinationsError
 from .safety import confirm_action
-from .tools import TOOL_SCHEMAS, execute_tool
+from .tools import TOOL_SCHEMAS, execute_tool, screenshot_base64
+from .voice import speak
 
 
 def build_system_prompt() -> str:
@@ -38,6 +39,7 @@ class Agent:
         self.config = config
         self.console = console
         self.client = PollinationsClient(config)
+        self.voice_enabled = False
         self.messages: list[dict[str, Any]] = [
             {"role": "system", "content": build_system_prompt()}
         ]
@@ -49,8 +51,27 @@ class Agent:
         self.config.model = model
         self.config.save()
 
-    def run_turn(self, user_input: str) -> None:
-        self.messages.append({"role": "user", "content": user_input})
+    def run_turn(self, user_input: str, with_screen: bool = False) -> None:
+        if with_screen:
+            img_b64 = screenshot_base64()
+            if img_b64:
+                self.messages.append(
+                    {
+                        "role": "user",
+                        "content": [
+                            {"type": "text", "text": user_input},
+                            {
+                                "type": "image_url",
+                                "image_url": {"url": f"data:image/png;base64,{img_b64}"},
+                            },
+                        ],
+                    }
+                )
+            else:
+                self.console.print("[yellow]Не удалось сделать скриншот — отправляю только текст.[/yellow]")
+                self.messages.append({"role": "user", "content": user_input})
+        else:
+            self.messages.append({"role": "user", "content": user_input})
 
         for step in range(1, self.config.max_steps + 1):
             with self.console.status(
@@ -72,10 +93,12 @@ class Agent:
 
             if content and not tool_calls:
                 self.console.print(Markdown(str(content)))
+                speak(str(content), enabled=self.voice_enabled)
                 return
 
             if content and tool_calls:
                 self.console.print(Markdown(str(content)))
+                speak(str(content), enabled=self.voice_enabled)
 
             if not tool_calls:
                 return

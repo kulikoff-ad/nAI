@@ -234,6 +234,14 @@ TOOL_SCHEMAS: list[dict[str, Any]] = [
     {
         "type": "function",
         "function": {
+            "name": "screen_info",
+            "description": "Получить размер экрана (ширина x высота) и текущие координаты курсора мыши.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "system_info",
             "description": "Получить информацию о системе: ОС, архитектура, пользователь, домашняя и текущая директория.",
             "parameters": {"type": "object", "properties": {}},
@@ -436,6 +444,32 @@ def keyboard_hotkey(keys: list[str]) -> str:
     return f"Нажато сочетание: {'+'.join(keys)}"
 
 
+def screenshot_base64(path: str = "/tmp/nai_live.png") -> str:
+    """Сделать скриншот и вернуть его в формате base64 (для vision-моделей)."""
+    import base64
+
+    res = screenshot(path)
+    if res.startswith("Ошибка"):
+        return ""
+    if platform.system() == "Windows" and path == "/tmp/nai_live.png":
+        path = str(Path.home() / "nai_live.png")
+    p = _expand(path)
+    if not p.exists():
+        return ""
+    return base64.b64encode(p.read_bytes()).decode("ascii")
+
+
+def screen_info() -> str:
+    """Узнать размер экрана и текущие координаты курсора мыши."""
+    try:
+        pyautogui = _get_pyautogui()
+        w, h = pyautogui.size()
+        x, y = pyautogui.position()
+        return f"Размер экрана: {w}x{h}, курсор: ({x}, {y})"
+    except Exception as exc:
+        return f"Ошибка получения информации об экране: {exc}"
+
+
 def clipboard_get() -> str:
     if platform.system() == "Darwin" and shutil.which("pbpaste"):
         proc = subprocess.run(["pbpaste"], capture_output=True, text=True, timeout=5)
@@ -490,6 +524,7 @@ TOOL_REGISTRY: dict[str, Callable[..., str]] = {
     "keyboard_hotkey": keyboard_hotkey,
     "clipboard_get": clipboard_get,
     "clipboard_set": clipboard_set,
+    "screen_info": screen_info,
     "system_info": system_info,
 }
 

@@ -13,6 +13,7 @@ from . import __version__
 from .agent import Agent
 from .config import Config
 from .pollinations import resolve_model_name
+from .voice import listen_once, speak
 
 console = Console()
 
@@ -97,6 +98,41 @@ def run_self_update() -> None:
         console.print(f"[yellow]Предупреждение при pip install -e .:[/yellow]\n{pip_proc.stderr.strip()}")
 
 
+def run_live_mode(agent: Agent) -> None:
+    """Live-режим Джарвиса: постоянное видение экрана + голос + управление ПК."""
+    agent.voice_enabled = True
+    console.print(
+        Panel(
+            "[bold magenta]LIVE-РЕЖИМ ДЖАРВИСА АКТИВИРОВАН[/bold magenta]\n"
+            "Каждый запрос отправляется со свежим скриншотом экрана, а ответы озвучиваются.\n"
+            "[dim]Напишите 'стоп' или нажмите Ctrl+C для выхода из Live-режима.[/dim]",
+            border_style="magenta",
+        )
+    )
+    speak("Live режим активирован. Я вижу экран и готов выполнять команды.", enabled=True)
+
+    while True:
+        try:
+            heard = listen_once()
+            if heard:
+                console.print(f"[bold cyan]Вы (голос):[/bold cyan] {heard}")
+                user_text = heard.strip()
+            else:
+                user_text = read_prompt(f"LIVE:{agent.config.model}")
+        except (EOFError, KeyboardInterrupt):
+            console.print("\n[magenta]Выход из Live-режима.[/magenta]")
+            return
+
+        if not user_text:
+            continue
+        if user_text.lower() in {"стоп", "выход", "stop", "exit", "/exit"}:
+            speak("Выключаю Live режим.", enabled=True)
+            console.print("[magenta]Live-режим остановлен.[/magenta]")
+            return
+
+        agent.run_turn(user_text, with_screen=True)
+
+
 def show_help() -> None:
     table = Table(title="Команды nAI", border_style="cyan")
     table.add_column("Команда", style="bold yellow")
@@ -106,6 +142,9 @@ def show_help() -> None:
     table.add_row("/slots", "Показать 5 слотов / портов с авто-переключением при ошибках")
     table.add_row("/slot <1-5> <url>", "Задать URL/порт для выбранного слота (1..5)")
     table.add_row("/auto", "Включить/выключить авто-выполнение команд без подтверждения")
+    table.add_row("/voice", "Включить/выключить озвучку ответов (режим Джарвиса)")
+    table.add_row("/see <вопрос>", "Сделать скриншот экрана и отправить его модели")
+    table.add_row("/live", "Запустить Live-режим Джарвиса (видит экран + отвечает голосом)")
     table.add_row("/update", "Обновить nAI с GitHub (git pull + pip install -e .)")
     table.add_row("/clear", "Очистить историю диалога")
     table.add_row("/help", "Показать эту справку")
@@ -167,6 +206,17 @@ def handle_command(line: str, agent: Agent) -> bool:
         agent.config.save()
         state = "[bold red]ВКЛЮЧЁН (без подтверждений)[/bold red]" if agent.config.auto_approve else "[bold green]ВЫКЛЮЧЕН (с подтверждением)[/bold green]"
         console.print(f"Режим авто-выполнения: {state}")
+    elif cmd == "/voice":
+        agent.voice_enabled = not agent.voice_enabled
+        state = "[bold green]ВКЛЮЧЁН[/bold green]" if agent.voice_enabled else "[dim]ВЫКЛЮЧЕН[/dim]"
+        console.print(f"Голос Джарвиса: {state}")
+        if agent.voice_enabled:
+            speak("Голосовой режим активирован, сэр.", enabled=True)
+    elif cmd == "/see":
+        question = arg or "Опиши, что сейчас на экране, и предложи следующее действие."
+        agent.run_turn(question, with_screen=True)
+    elif cmd == "/live":
+        run_live_mode(agent)
     elif cmd == "/update":
         run_self_update()
     elif cmd == "/clear":
@@ -186,6 +236,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("-m", "--model", help="Модель Pollinations (например openai, claude, deepseek).")
     parser.add_argument("--auto", action="store_true", help="Авто-выполнение без подтверждений.")
     parser.add_argument("--models", action="store_true", help="Показать список моделей Pollinations и выйти.")
+    parser.add_argument("--live", action="store_true", help="Запустить Live-режим Джарвиса (экран + голос).")
     parser.add_argument("--update", action="store_true", help="Обновить nAI с GitHub (git pull + pip install -e .).")
     args = parser.parse_args(argv)
 
@@ -203,6 +254,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.models:
         show_models(agent)
+        return 0
+
+    if args.live:
+        run_live_mode(agent)
         return 0
 
     if args.prompt:
