@@ -75,7 +75,7 @@ class Agent:
         ]
 
     def clear(self) -> None:
-        prompt = FAST_LOCAL_SYSTEM_PROMPT if self.fast_local else build_system_prompt()
+        prompt = build_fast_local_prompt() if self.fast_local else build_system_prompt()
         self.messages = [{"role": "system", "content": prompt}]
 
     def set_model(self, model: str) -> None:
