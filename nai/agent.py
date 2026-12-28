@@ -61,6 +61,18 @@ class Agent:
         self.config.save()
 
     def run_turn(self, user_input: str, with_screen: bool = False) -> None:
+        if self.fast_local and not with_screen:
+            quick = _try_fast_local_action(user_input)
+            if quick is not None:
+                name, args = quick
+                if confirm_action(self.console, name, args, auto_approve=self.config.auto_approve):
+                    result = execute_tool(name, args)
+                    self.console.print(Panel(result, title=f"[bold green]✓ {name}[/bold green]", border_style="green"))
+                    speak(result, enabled=self.voice_enabled)
+                else:
+                    self.console.print(f"[yellow]⊘ Пропущено:[/yellow] {name}")
+                return
+
         if with_screen:
             img_b64 = screenshot_base64()
             if img_b64:
