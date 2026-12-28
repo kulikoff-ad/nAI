@@ -19,47 +19,91 @@ from .voice import speak
 
 
 def build_system_prompt() -> str:
+    sys_name = platform.system()
+    if sys_name == "Darwin":
+        os_rules = (
+            "- ОС: macOS. Используй zsh/bash, `open -a`, AppleScript (`osascript`), "
+            "`screencapture` и `pbpaste`/`pbcopy`."
+        )
+    elif sys_name == "Windows":
+        os_rules = (
+            "- ОС: Windows. Используй PowerShell/cmd, `start`, `pyautogui` для скриншотов "
+            "и буфер обмена Windows. Не используй AppleScript (`osascript`)."
+        )
+    else:
+        os_rules = f"- ОС: {sys_name}. Используй стандартные shell-команды."
+
     return (
         "Ты — nAI, опытный ИИ-ассистент, senior-программист и автономный агент "
         "для полного управления компьютером (аналог Claude Code / Codex / Джарвис).\n"
-        f"Система: {platform.system()} {platform.release()} ({platform.machine()}).\n"
+        f"Система: {sys_name} {platform.release()} ({platform.machine()}).\n"
         f"Текущая директория: {Path.cwd()}.\n\n"
         "Правила работы:\n"
+        f"{os_rules}\n"
         "- Всегда отвечай на русском языке (если не попросят другой).\n"
-        "- Давай прямой и полезный ответ без лишней воды.\n"
+        "- Давай прямой и полезный ответ без лишней воды и нотаций.\n"
         "- Когда пишешь код: выдавай готовые к запуску решения без пропусков и «// тут ваш код», "
         "указывай язык в блоке ```...``` и кратко объясняй, как запустить.\n"
         "- Используй доступные инструменты для реального выполнения задач: shell-команды, "
-        "чтение/запись/правка файлов, поиск, AppleScript, открытие приложений, скриншоты, "
+        "чтение/запись/правка файлов, поиск, открытие приложений, скриншоты, "
         "информация об экране, управление мышью/клавиатурой и буфером обмена.\n"
         "- Перед изменением файлов читай их, чтобы не сломать существующий код.\n"
         "- Выполняй действия пошагово, проверяй результат и сообщай пользователю итог кратко и по делу."
     )
 
 
-FAST_LOCAL_SYSTEM_PROMPT = (
-    "Ты — nAI, ИИ-агент управления компьютером. Отвечай кратко на русском.\n"
-    "Если пользователь просит выполнить действие на ПК, ответь ТОЛЬКО одной строкой:\n"
-    "OPEN: <название приложения>\n"
-    "CMD: <команда терминала>\n"
-    "SHOT\n"
-    "Иначе отвечай обычным текстом."
-)
+def build_fast_local_prompt() -> str:
+    sys_name = platform.system()
+    os_hint = "macOS (zsh, open -a)" if sys_name == "Darwin" else (
+        "Windows (PowerShell/cmd, start)" if sys_name == "Windows" else sys_name
+    )
+    return (
+        f"Ты — nAI, прямой и полезный ИИ-агент управления {os_hint}. "
+        "Отвечай кратко на русском, без лишней воды.\n"
+        "Если пользователь просит выполнить действие на ПК, ответь ТОЛЬКО одной строкой:\n"
+        "OPEN: <название приложения>\n"
+        "CMD: <команда терминала>\n"
+        "SHOT\n"
+        "READ: <путь к файлу>\n"
+        "WRITE: <путь к файлу> | <текст>\n"
+        "COPY: <текст в буфер обмена>\n"
+        "WEB: <url>\n"
+        "Иначе отвечай обычным текстом."
+    )
 
 
 def _parse_local_ai_action(text: str) -> tuple[str, dict[str, Any]] | None:
-    """Распознать простую команду управления, которую вернула локальная модель."""
+    """Распознать команду управления, которую вернула локальная модель."""
     first_line = text.strip().splitlines()[0].strip() if text.strip() else ""
-    if first_line.upper().startswith("OPEN:"):
+    upper = first_line.upper()
+    if upper.startswith("OPEN:"):
         app = first_line[5:].strip().strip("\"'")
         if app:
             return ("open_app", {"name": app})
-    if first_line.upper().startswith("CMD:"):
+    if upper.startswith("CMD:"):
         cmd = first_line[4:].strip().strip("`")
         if cmd:
             return ("run_shell", {"command": cmd})
-    if first_line.upper() == "SHOT":
+    if upper == "SHOT":
         return ("screenshot", {})
+    if upper.startswith("READ:"):
+        path = first_line[5:].strip().strip("\"'")
+        if path:
+            return ("read_file", {"path": path})
+    if upper.startswith("WRITE:") and "|" in first_line:
+        payload = first_line[6:].strip()
+        path, content = payload.split("|", 1)
+        if path.strip():
+            return ("write_file", {"path": path.strip().strip("\"'"), "content": content.strip()})
+    if upper.startswith("COPY:"):
+        txt = first_line[5:].strip()
+        if txt:
+            return ("clipboard_set", {"text": txt})
+    if upper.startswith("WEB:"):
+        url = first_line[4:].strip().strip("\"'")
+        if url:
+            cmd = f'open "{url}"' if platform.system() == "Darwin" else f'start "" "{url}"'
+            return ("run_shell", {"command": cmd})
     return None
 
 
