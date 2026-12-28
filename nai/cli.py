@@ -99,17 +99,17 @@ def run_self_update() -> None:
 
 
 def run_live_mode(agent: Agent) -> None:
-    """Live-режим Джарвиса: постоянное видение экрана + голос + управление ПК."""
+    """Live-режим: голосовой диалог (говоришь голосом — ответ озвучивается)."""
     agent.voice_enabled = True
     console.print(
         Panel(
-            "[bold magenta]LIVE-РЕЖИМ ДЖАРВИСА АКТИВИРОВАН[/bold magenta]\n"
-            "Каждый запрос отправляется со свежим скриншотом экрана, а ответы озвучиваются.\n"
-            "[dim]Напишите 'стоп' или нажмите Ctrl+C для выхода из Live-режима.[/dim]",
-            border_style="magenta",
+            "[bold cyan]LIVE-РЕЖИМ (ГОЛОСОВОЙ ДИАЛОГ)[/bold cyan]\n"
+            "Говорите в микрофон (или вводите текст) — ответы nAI будут озвучиваться голосом.\n"
+            "[dim]Напишите/скажите 'стоп' или нажмите Ctrl+C для выхода.[/dim]",
+            border_style="cyan",
         )
     )
-    speak("Live режим активирован. Я вижу экран и готов выполнять команды.", enabled=True)
+    speak("Live режим включён. Я слушаю.", enabled=True)
 
     while True:
         try:
@@ -120,14 +120,49 @@ def run_live_mode(agent: Agent) -> None:
             else:
                 user_text = read_prompt(f"LIVE:{agent.config.model}")
         except (EOFError, KeyboardInterrupt):
-            console.print("\n[magenta]Выход из Live-режима.[/magenta]")
+            console.print("\n[cyan]Выход из Live-режима.[/cyan]")
             return
 
         if not user_text:
             continue
         if user_text.lower() in {"стоп", "выход", "stop", "exit", "/exit"}:
             speak("Выключаю Live режим.", enabled=True)
-            console.print("[magenta]Live-режим остановлен.[/magenta]")
+            console.print("[cyan]Live-режим остановлен.[/cyan]")
+            return
+
+        agent.run_turn(user_text, with_screen=False)
+
+
+def run_jarvis_mode(agent: Agent) -> None:
+    """Режим Джарвиса: всё сразу — видит экран, управляет всем ПК и отвечает голосом."""
+    agent.voice_enabled = True
+    console.print(
+        Panel(
+            "[bold magenta]РЕЖИМ ДЖАРВИСА АКТИВИРОВАН[/bold magenta]\n"
+            "Вижу экран, управляю всем компьютером и отвечаю голосом.\n"
+            "[dim]Напишите/скажите 'стоп' или нажмите Ctrl+C для выхода.[/dim]",
+            border_style="magenta",
+        )
+    )
+    speak("Джарвис на связи, сэр. Я вижу экран и готов к любым задачам.", enabled=True)
+
+    while True:
+        try:
+            heard = listen_once()
+            if heard:
+                console.print(f"[bold magenta]Вы (голос):[/bold magenta] {heard}")
+                user_text = heard.strip()
+            else:
+                user_text = read_prompt(f"JARVIS:{agent.config.model}")
+        except (EOFError, KeyboardInterrupt):
+            console.print("\n[magenta]Выход из режима Джарвиса.[/magenta]")
+            return
+
+        if not user_text:
+            continue
+        if user_text.lower() in {"стоп", "выход", "stop", "exit", "/exit"}:
+            speak("Отключаюсь, сэр.", enabled=True)
+            console.print("[magenta]Режим Джарвиса остановлен.[/magenta]")
             return
 
         agent.run_turn(user_text, with_screen=True)
@@ -217,6 +252,8 @@ def handle_command(line: str, agent: Agent) -> bool:
         agent.run_turn(question, with_screen=True)
     elif cmd == "/live":
         run_live_mode(agent)
+    elif cmd == "/jarvis":
+        run_jarvis_mode(agent)
     elif cmd == "/update":
         run_self_update()
     elif cmd == "/clear":
@@ -236,7 +273,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("-m", "--model", help="Модель Pollinations (например openai, claude, deepseek).")
     parser.add_argument("--auto", action="store_true", help="Авто-выполнение без подтверждений.")
     parser.add_argument("--models", action="store_true", help="Показать список моделей Pollinations и выйти.")
-    parser.add_argument("--live", action="store_true", help="Запустить Live-режим Джарвиса (экран + голос).")
+    parser.add_argument("--live", action="store_true", help="Live-режим: голосовой диалог с озвучкой ответов.")
+    parser.add_argument("--jarvis", action="store_true", help="Режим Джарвиса: экран + голос + полное управление ПК.")
     parser.add_argument("--update", action="store_true", help="Обновить nAI с GitHub (git pull + pip install -e .).")
     args = parser.parse_args(argv)
 
@@ -258,6 +296,10 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.live:
         run_live_mode(agent)
+        return 0
+
+    if args.jarvis:
+        run_jarvis_mode(agent)
         return 0
 
     if args.prompt:
