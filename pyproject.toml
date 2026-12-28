@@ -1,0 +1,23 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nai-mac"
+version = "0.1.0"
+description = "AI-агент для управления macOS (аналог Claude Code / Codex) через провайдер Pollinations"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "requests>=2.31.0",
+    "rich>=13.7.0",
+    "prompt-toolkit>=3.0.43",
+    "pyautogui>=0.9.54",
+    "pyperclip>=1.8.2",
+]
+
+[project.scripts]
+nai = "nai.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["nai*"]

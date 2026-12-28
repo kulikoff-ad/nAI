@@ -1,0 +1,125 @@
+"""Основной цикл агента nAI (tool-calling / ReAct)."""
+
+from __future__ import annotations
+
+import json
+import platform
+from pathlib import Path
+from typing import Any
+
+from rich.console import Console
+from rich.markdown import Markdown
+from rich.panel import Panel
+
+from .config import Config
+from .pollinations import PollinationsClient, PollinationsError
+from .safety import confirm_action
+from .tools import TOOL_SCHEMAS, execute_tool
+
+
+def build_system_prompt() -> str:
+    return (
+        "Ты — nAI, автономный AI-агент для полного управления компьютером на macOS "
+        "(аналог Claude Code / Codex), работающий через провайдер Pollinations.\n"
+        f"Система: {platform.system()} {platform.release()} ({platform.machine()}).\n"
+        f"Текущая директория: {Path.cwd()}.\n\n"
+        "Правила работы:\n"
+        "- Используй доступные инструменты для реального выполнения задач: shell-команды, "
+        "чтение/запись/правка файлов, поиск, AppleScript, открытие приложений, скриншоты, "
+        "управление мышью/клавиатурой и буфером обмена.\n"
+        "- Перед изменением файлов читай их, чтобы не сломать существующий код.\n"
+        "- Выполняй действия пошагово, проверяй результат и сообщай пользователю итог кратко и по делу.\n"
+        "- Отвечай на языке пользователя (по умолчанию на русском)."
+    )
+
+
+class Agent:
+    def __init__(self, config: Config, console: Console) -> None:
+        self.config = config
+        self.console = console
+        self.client = PollinationsClient(config)
+        self.messages: list[dict[str, Any]] = [
+            {"role": "system", "content": build_system_prompt()}
+        ]
+
+    def clear(self) -> None:
+        self.messages = [{"role": "system", "content": build_system_prompt()}]
+
+    def set_model(self, model: str) -> None:
+        self.config.model = model
+        self.config.save()
+
+    def run_turn(self, user_input: str) -> None:
+        self.messages.append({"role": "user", "content": user_input})
+
+        for step in range(1, self.config.max_steps + 1):
+            with self.console.status(
+                f"[cyan]nAI ({self.config.model}) думает... шаг {step}/{self.config.max_steps}[/cyan]"
+            ):
+                try:
+                    assistant_msg = self.client.chat(
+                        messages=self.messages,
+                        tools=TOOL_SCHEMAS,
+                        model=self.config.model,
+                    )
+                except PollinationsError as exc:
+                    self.console.print(f"[bold red]Ошибка API:[/bold red] {exc}")
+                    return
+
+            self.messages.append(assistant_msg)
+            content = assistant_msg.get("content")
+            tool_calls = assistant_msg.get("tool_calls") or []
+
+            if content and not tool_calls:
+                self.console.print(Markdown(str(content)))
+                return
+
+            if content and tool_calls:
+                self.console.print(Markdown(str(content)))
+
+            if not tool_calls:
+                return
+
+            for call in tool_calls:
+                call_id = call.get("id", f"call_{step}")
+                fn = call.get("function") or {}
+                name = fn.get("name", "")
+                raw_args = fn.get("arguments", "{}")
+
+                try:
+                    args = json.loads(raw_args) if isinstance(raw_args, str) else dict(raw_args)
+                except json.JSONDecodeError:
+                    args = {}
+
+                if not confirm_action(
+                    self.console,
+                    name,
+                    args,
+                    auto_approve=self.config.auto_approve,
+                ):
+                    result = "Действие отклонено пользователем."
+                    self.console.print(f"[yellow]⊘ Пропущено:[/yellow] {name}")
+                else:
+                    with self.console.status(f"[green]Выполняется {name}...[/green]"):
+                        result = execute_tool(name, args)
+                    preview = result if len(result) <= 600 else result[:600] + "\n..."
+                    self.console.print(
+                        Panel(
+                            preview,
+                            title=f"[bold green]✓ {name}[/bold green]",
+                            border_style="green",
+                        )
+                    )
+
+                self.messages.append(
+                    {
+                        "role": "tool",
+                        "tool_call_id": call_id,
+                        "name": name,
+                        "content": result,
+                    }
+                )
+
+        self.console.print(
+            f"[yellow]Достигнут лимит шагов ({self.config.max_steps}). Остановлено.[/yellow]"
+        )
