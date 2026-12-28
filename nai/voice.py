@@ -1,4 +1,4 @@
-"""Голосовой модуль (TTS / STT) для режима Jarvis / Live."""
+"""Голосовой модуль (TTS / STT) для режимов Live и Jarvis."""
 
 from __future__ import annotations
 
@@ -34,8 +34,28 @@ def speak(text: str, enabled: bool = True) -> None:
         pass
 
 
+def _listen_sounddevice(language: str = "ru-RU", duration: int = 5, samplerate: int = 16000) -> str | None:
+    """Записать голос через sounddevice + numpy (не требует Homebrew/portaudio)."""
+    try:
+        import numpy as np  # type: ignore
+        import sounddevice as sd  # type: ignore
+        import speech_recognition as sr  # type: ignore
+    except ImportError:
+        return None
+
+    try:
+        recording = sd.rec(int(duration * samplerate), samplerate=samplerate, channels=1, dtype="int16")
+        sd.wait()
+        audio_bytes = np.asarray(recording, dtype="int16").tobytes()
+        audio = sr.AudioData(audio_bytes, samplerate, 2)
+        recognizer = sr.Recognizer()
+        return recognizer.recognize_google(audio, language=language)
+    except Exception:
+        return None
+
+
 def listen_once(language: str = "ru-RU", timeout: int = 8) -> str | None:
-    """Попытаться распознать речь с микрофона (требует SpeechRecognition + PyAudio)."""
+    """Распознать речь с микрофона: пробует PyAudio, затем sounddevice."""
     try:
         import speech_recognition as sr  # type: ignore
     except ImportError:
@@ -48,4 +68,9 @@ def listen_once(language: str = "ru-RU", timeout: int = 8) -> str | None:
             audio = recognizer.listen(source, timeout=timeout, phrase_time_limit=15)
         return recognizer.recognize_google(audio, language=language)
     except Exception:
-        return None
+        return _listen_sounddevice(language=language)
+
+
+def has_wake_word(text: str, wake_words: tuple[str, ...] = ("джарвис", "jarvis", "привет")) -> bool:
+    lower = text.lower()
+    return any(w in lower for w in wake_words)

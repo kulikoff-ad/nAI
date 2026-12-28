@@ -20,17 +20,20 @@ from .voice import speak
 
 def build_system_prompt() -> str:
     return (
-        "Ты — nAI, автономный AI-агент для полного управления компьютером на macOS "
-        "(аналог Claude Code / Codex), работающий через провайдер Pollinations.\n"
+        "Ты — nAI, опытный ИИ-ассистент, senior-программист и автономный агент "
+        "для полного управления компьютером (аналог Claude Code / Codex / Джарвис).\n"
         f"Система: {platform.system()} {platform.release()} ({platform.machine()}).\n"
         f"Текущая директория: {Path.cwd()}.\n\n"
         "Правила работы:\n"
+        "- Всегда отвечай на русском языке (если не попросят другой).\n"
+        "- Давай прямой и полезный ответ без лишней воды.\n"
+        "- Когда пишешь код: выдавай готовые к запуску решения без пропусков и «// тут ваш код», "
+        "указывай язык в блоке ```...``` и кратко объясняй, как запустить.\n"
         "- Используй доступные инструменты для реального выполнения задач: shell-команды, "
         "чтение/запись/правка файлов, поиск, AppleScript, открытие приложений, скриншоты, "
-        "управление мышью/клавиатурой и буфером обмена.\n"
+        "информация об экране, управление мышью/клавиатурой и буфером обмена.\n"
         "- Перед изменением файлов читай их, чтобы не сломать существующий код.\n"
-        "- Выполняй действия пошагово, проверяй результат и сообщай пользователю итог кратко и по делу.\n"
-        "- Отвечай на языке пользователя (по умолчанию на русском)."
+        "- Выполняй действия пошагово, проверяй результат и сообщай пользователю итог кратко и по делу."
     )
 
 
@@ -40,12 +43,18 @@ class Agent:
         self.console = console
         self.client = PollinationsClient(config)
         self.voice_enabled = False
+        self.fast_local = False
         self.messages: list[dict[str, Any]] = [
             {"role": "system", "content": build_system_prompt()}
         ]
 
     def clear(self) -> None:
-        self.messages = [{"role": "system", "content": build_system_prompt()}]
+        prompt = (
+            "Ты — nAI, быстрый локальный ИИ-помощник на macOS. Отвечай кратко на русском."
+            if self.fast_local
+            else build_system_prompt()
+        )
+        self.messages = [{"role": "system", "content": prompt}]
 
     def set_model(self, model: str) -> None:
         self.config.model = model
@@ -73,6 +82,7 @@ class Agent:
         else:
             self.messages.append({"role": "user", "content": user_input})
 
+        tools_to_send = None if self.fast_local else TOOL_SCHEMAS
         for step in range(1, self.config.max_steps + 1):
             with self.console.status(
                 f"[cyan]nAI ({self.config.model}) думает... шаг {step}/{self.config.max_steps}[/cyan]"
@@ -80,7 +90,7 @@ class Agent:
                 try:
                     assistant_msg = self.client.chat(
                         messages=self.messages,
-                        tools=TOOL_SCHEMAS,
+                        tools=tools_to_send,
                         model=self.config.model,
                     )
                 except PollinationsError as exc:

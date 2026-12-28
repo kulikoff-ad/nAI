@@ -97,6 +97,22 @@ class PollinationsClient:
 
         return models if models else list(FALLBACK_MODELS)
 
+    def test_slots(self, timeout: int = 5) -> list[dict[str, str]]:
+        """Быстро проверить все 5 слотов/портов."""
+        results: list[dict[str, str]] = []
+        for idx, slot_url in enumerate(self.config.slots or [self.config.base_url], start=1):
+            base = slot_url.rstrip("/")
+            models_url = f"{base}/models" if not base.endswith("/models") else base
+            try:
+                resp = self.session.get(models_url, headers=self._headers(), timeout=(timeout, timeout))
+                status = f"OK (HTTP {resp.status_code})" if resp.status_code < 400 else f"HTTP {resp.status_code}"
+                ok = resp.status_code < 400
+            except Exception as exc:
+                status = f"Ошибка: {type(exc).__name__}"
+                ok = False
+            results.append({"slot": str(idx), "url": slot_url, "ok": "yes" if ok else "no", "status": status})
+        return results
+
     def chat(
         self,
         messages: list[dict[str, Any]],
@@ -123,7 +139,7 @@ class PollinationsClient:
                     url,
                     headers=self._headers(),
                     json=body,
-                    timeout=self.timeout,
+                    timeout=(10, self.timeout),
                 )
             except requests.RequestException as exc:
                 errors.append(f"Слот {idx} ({slot_url}): сетевая ошибка: {exc}")

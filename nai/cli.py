@@ -254,6 +254,17 @@ def handle_command(line: str, agent: Agent) -> bool:
         run_live_mode(agent)
     elif cmd == "/jarvis":
         run_jarvis_mode(agent)
+    elif cmd == "/ownermac":
+        agent.fast_local = True
+        agent.config.slots = ["http://127.0.0.1:8080/v1"]
+        agent.config.base_url = "http://127.0.0.1:8080/v1"
+        agent.set_model("qwen2.5-coder-0.5b")
+        agent.clear()
+        console.print(
+            "[bold green]✓ Режим /ownermac активирован:[/bold green] "
+            "только локальный сервер (http://127.0.0.1:8080/v1), "
+            "быстрый промпт без тяжёлой схемы инструментов."
+        )
     elif cmd == "/update":
         run_self_update()
     elif cmd == "/clear":
