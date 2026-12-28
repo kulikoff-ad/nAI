@@ -367,26 +367,47 @@ def applescript(script: str) -> str:
 
 
 def open_app(name: str, target: str | None = None) -> str:
-    if platform.system() != "Darwin":
-        return "Ошибка: инструмент open_app работает только на macOS."
-    cmd = ["open", "-a", name]
-    if target:
-        cmd.append(target)
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
-    if proc.returncode != 0:
-        return f"Ошибка открытия '{name}': {proc.stderr.strip()}"
-    return f"Открыто приложение: {name}" + (f" ({target})" if target else "")
+    sys_name = platform.system()
+    if sys_name == "Darwin":
+        cmd = ["open", "-a", name]
+        if target:
+            cmd.append(target)
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+        if proc.returncode != 0:
+            return f"Ошибка открытия '{name}': {proc.stderr.strip()}"
+        return f"Открыто приложение: {name}" + (f" ({target})" if target else "")
+    if sys_name == "Windows":
+        try:
+            cmd_str = f'start "" "{name}"'
+            if target:
+                cmd_str += f' "{target}"'
+            proc = subprocess.run(cmd_str, shell=True, capture_output=True, text=True, timeout=15)
+            if proc.returncode != 0:
+                return f"Ошибка открытия '{name}': {proc.stderr.strip()}"
+            return f"Открыто приложение: {name}" + (f" ({target})" if target else "")
+        except Exception as exc:
+            return f"Ошибка открытия '{name}': {exc}"
+    return f"Ошибка: open_app не поддерживается на {sys_name}."
 
 
 def screenshot(path: str = "/tmp/nai_screenshot.png") -> str:
-    if platform.system() != "Darwin":
-        return "Ошибка: screencapture доступен только на macOS."
+    sys_name = platform.system()
+    if sys_name == "Windows" and path == "/tmp/nai_screenshot.png":
+        path = str(Path.home() / "nai_screenshot.png")
     p = _expand(path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    proc = subprocess.run(["screencapture", "-x", str(p)], capture_output=True, text=True, timeout=15)
-    if proc.returncode != 0:
-        return f"Ошибка скриншота: {proc.stderr.strip()}"
-    return f"Скриншот сохранён: {p}"
+    if sys_name == "Darwin":
+        proc = subprocess.run(["screencapture", "-x", str(p)], capture_output=True, text=True, timeout=15)
+        if proc.returncode != 0:
+            return f"Ошибка скриншота: {proc.stderr.strip()}"
+        return f"Скриншот сохранён: {p}"
+    try:
+        pyautogui = _get_pyautogui()
+        img = pyautogui.screenshot()
+        img.save(str(p))
+        return f"Скриншот сохранён: {p}"
+    except Exception as exc:
+        return f"Ошибка скриншота: {exc}"
 
 
 def mouse_click(x: int, y: int, button: str = "left", clicks: int = 1) -> str:

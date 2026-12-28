@@ -12,17 +12,19 @@ from rich.table import Table
 from . import __version__
 from .agent import Agent
 from .config import Config
+from .pollinations import resolve_model_name
 
 console = Console()
 
 
 def show_banner(config: Config) -> None:
     mode = "[bold red]AUTO[/bold red]" if config.auto_approve else "[bold green]CONFIRM[/bold green]"
+    slots_count = len(config.slots or [])
     console.print(
         Panel(
-            f"[bold cyan]nAI v{__version__}[/bold cyan] — AI-агент управления macOS через [bold]Pollinations[/bold]\n"
-            f"Модель: [yellow]{config.model}[/yellow]  |  Режим: {mode}  |  API: {config.base_url}\n"
-            f"Команды: [dim]/models, /model <имя>, /auto, /clear, /help, /exit[/dim]",
+            f"[bold cyan]nAI v{__version__}[/bold cyan] — AI-агент управления macOS / Windows через [bold]Pollinations[/bold]\n"
+            f"Модель: [yellow]{config.model}[/yellow]  |  Режим: {mode}  |  Слотов: [cyan]{slots_count}[/cyan]\n"
+            f"Команды: [dim]/models, /model <№|имя>, /slots, /slot <1-5> <url>, /auto, /clear, /help, /exit[/dim]",
             border_style="cyan",
         )
     )
@@ -33,21 +35,37 @@ def show_models(agent: Agent) -> None:
         models = agent.client.list_models()
     table = Table(title="Доступные модели Pollinations", border_style="cyan")
     table.add_column("№", style="dim", width=4)
+    table.add_column("Простое имя", style="bold green")
     table.add_column("Модель", style="bold yellow")
     table.add_column("Описание", style="white")
     for idx, m in enumerate(models, start=1):
         marker = " ◀" if m["id"] == agent.config.model else ""
-        table.add_row(str(idx), m["id"] + marker, m.get("description", ""))
+        alias = m.get("alias") or m["id"]
+        table.add_row(str(idx), alias, m["id"] + marker, m.get("description", ""))
     console.print(table)
-    console.print("[dim]Чтобы выбрать модель: /model <название>[/dim]")
+    console.print("[dim]Выбор: /model <номер>, /model <простое имя> (например gpt, claude, ds) или /model <id>[/dim]")
+
+
+def show_slots(agent: Agent) -> None:
+    slots = agent.config.slots or []
+    table = Table(title="Слоты / порты (авто-переключение при ошибке 1 → 2 → 3 → 4 → 5)", border_style="cyan")
+    table.add_column("Слот", style="bold yellow", width=6)
+    table.add_column("URL / порт", style="white")
+    for idx, url in enumerate(slots, start=1):
+        marker = " ◀ последний успешный" if agent.client.last_slot == idx else ""
+        table.add_row(str(idx), url + marker)
+    console.print(table)
+    console.print("[dim]Изменить слот: /slot <1-5> <url>, например: /slot 3 http://127.0.0.1:8080/v1[/dim]")
 
 
 def show_help() -> None:
     table = Table(title="Команды nAI", border_style="cyan")
     table.add_column("Команда", style="bold yellow")
     table.add_column("Описание")
-    table.add_row("/models", "Показать доступные модели Pollinations")
-    table.add_row("/model <имя>", "Сменить модель и сохранить в ~/.nai/config.json")
+    table.add_row("/models", "Показать доступные модели Pollinations (с номерами и простыми именами)")
+    table.add_row("/model <№|имя>", "Сменить модель по номеру, простому имени или id")
+    table.add_row("/slots", "Показать 5 слотов / портов с авто-переключением при ошибках")
+    table.add_row("/slot <1-5> <url>", "Задать URL/порт для выбранного слота (1..5)")
     table.add_row("/auto", "Включить/выключить авто-выполнение команд без подтверждения")
     table.add_row("/clear", "Очистить историю диалога")
     table.add_row("/help", "Показать эту справку")
@@ -79,10 +97,31 @@ def handle_command(line: str, agent: Agent) -> bool:
         show_models(agent)
     elif cmd == "/model":
         if not arg:
-            console.print(f"Текущая модель: [yellow]{agent.config.model}[/yellow]. Используйте /model <имя>.")
+            console.print(f"Текущая модель: [yellow]{agent.config.model}[/yellow]. Используйте /model <номер|имя>.")
         else:
-            agent.set_model(arg)
-            console.print(f"[green]✓ Модель переключена на:[/green] [bold yellow]{arg}[/bold yellow]")
+            models = agent.client.list_models()
+            resolved = resolve_model_name(arg, models)
+            agent.set_model(resolved)
+            console.print(f"[green]✓ Модель переключена на:[/green] [bold yellow]{resolved}[/bold yellow]")
+    elif cmd == "/slots":
+        show_slots(agent)
+    elif cmd == "/slot":
+        sub = arg.split(maxsplit=1)
+        if len(sub) != 2 or not sub[0].isdigit():
+            console.print("[yellow]Использование: /slot <1-5> <url>[/yellow]")
+        else:
+            slot_num = int(sub[0])
+            new_url = sub[1].strip()
+            slots = list(agent.config.slots or [])
+            if not (1 <= slot_num <= max(5, len(slots))):
+                console.print("[yellow]Номер слота должен быть от 1 до 5.[/yellow]")
+            else:
+                while len(slots) < slot_num:
+                    slots.append(new_url)
+                slots[slot_num - 1] = new_url
+                agent.config.slots = slots
+                agent.config.save()
+                console.print(f"[green]✓ Слот {slot_num} обновлён:[/green] {new_url}")
     elif cmd == "/auto":
         agent.config.auto_approve = not agent.config.auto_approve
         agent.config.save()

@@ -14,14 +14,35 @@ DEFAULT_BASE_URL = "https://text.pollinations.ai/openai"
 DEFAULT_MODELS_URL = "https://text.pollinations.ai/models"
 DEFAULT_MODEL = "openai"
 
+DEFAULT_SLOTS = [
+    "https://text.pollinations.ai/openai",
+    "https://gen.pollinations.ai/v1",
+    "http://127.0.0.1:8001/v1",
+    "http://127.0.0.1:8002/v1",
+    "http://127.0.0.1:8003/v1",
+]
+
+MODEL_ALIASES: dict[str, str] = {
+    "gpt": "openai",
+    "gpt-large": "openai-large",
+    "gpt4": "openai-large",
+    "claude": "claude",
+    "deepseek": "deepseek",
+    "ds": "deepseek",
+    "gemini": "gemini",
+    "mistral": "mistral",
+    "qwen": "qwen-coder",
+    "coder": "qwen-coder",
+}
+
 FALLBACK_MODELS = [
-    {"id": "openai", "description": "OpenAI (универсальная модель по умолчанию)"},
-    {"id": "openai-large", "description": "OpenAI Large (более мощная для кода и задач)"},
-    {"id": "claude", "description": "Claude (отлично подходит для кода и агентов)"},
-    {"id": "deepseek", "description": "DeepSeek (сильное рассуждение и код)"},
-    {"id": "gemini", "description": "Gemini (быстрая мультимодальная модель)"},
-    {"id": "mistral", "description": "Mistral (быстрая открытая модель)"},
-    {"id": "qwen-coder", "description": "Qwen Coder (специализирована на коде)"},
+    {"id": "openai", "alias": "gpt", "description": "OpenAI (универсальная модель по умолчанию)"},
+    {"id": "openai-large", "alias": "gpt4", "description": "OpenAI Large (более мощная для кода и задач)"},
+    {"id": "claude", "alias": "claude", "description": "Claude (отлично подходит для кода и агентов)"},
+    {"id": "deepseek", "alias": "ds", "description": "DeepSeek (сильное рассуждение и код)"},
+    {"id": "gemini", "alias": "gemini", "description": "Gemini (быстрая мультимодальная модель)"},
+    {"id": "mistral", "alias": "mistral", "description": "Mistral (быстрая открытая модель)"},
+    {"id": "qwen-coder", "alias": "coder", "description": "Qwen Coder (специализирована на коде)"},
 ]
 
 
@@ -30,10 +51,15 @@ class Config:
     model: str = DEFAULT_MODEL
     base_url: str = DEFAULT_BASE_URL
     models_url: str = DEFAULT_MODELS_URL
+    slots: list[str] | None = None
     api_key: str | None = None
     auto_approve: bool = False
     max_steps: int = 25
     temperature: float = 0.2
+
+    def __post_init__(self) -> None:
+        if not self.slots or len(self.slots) == 0:
+            self.slots = list(DEFAULT_SLOTS)
 
     @classmethod
     def load(cls) -> "Config":
@@ -44,10 +70,14 @@ class Config:
             except (json.JSONDecodeError, OSError):
                 data = {}
 
+        raw_slots = data.get("slots")
+        slots = list(raw_slots) if isinstance(raw_slots, list) and raw_slots else list(DEFAULT_SLOTS)
+
         cfg = cls(
             model=os.getenv("POLLINATIONS_MODEL") or data.get("model", DEFAULT_MODEL),
             base_url=os.getenv("POLLINATIONS_BASE_URL") or data.get("base_url", DEFAULT_BASE_URL),
             models_url=os.getenv("POLLINATIONS_MODELS_URL") or data.get("models_url", DEFAULT_MODELS_URL),
+            slots=slots,
             api_key=os.getenv("POLLINATIONS_API_KEY") or data.get("api_key"),
             auto_approve=bool(data.get("auto_approve", False)),
             max_steps=int(data.get("max_steps", 25)),
