@@ -5,7 +5,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import MagicMock
 
+from nai.agent import build_fast_local_prompt, build_system_prompt
 from nai.config import Config
+from nai.remote import _host_command
 from nai.safety import is_catastrophic_command
 from nai.tools import TOOL_REGISTRY, TOOL_SCHEMAS, edit_file, read_file, write_file
 
@@ -21,6 +23,36 @@ class TestConfigAndSafety(unittest.TestCase):
         self.assertTrue(is_catastrophic_command("diskutil eraseDisk JHFS+ Test disk2"))
         self.assertFalse(is_catastrophic_command("ls -la"))
         self.assertFalse(is_catastrophic_command("rm -rf ./tmp_build"))
+
+
+class TestTargetsAndChanges(unittest.TestCase):
+    def test_system_prompt_contains_target_and_ssh_rules(self) -> None:
+        prompt = build_system_prompt("work", "windows")
+        self.assertIn("удалённый ПК 'work'", prompt)
+        self.assertIn("PowerShell", prompt)
+        self.assertIn("Не подключайся автоматически", prompt)
+        self.assertIn("PowerShell", build_fast_local_prompt("work", "windows"))
+
+    def test_ssh_host_is_explicit_and_local_is_default(self) -> None:
+        cfg = Config()
+        self.assertEqual(cfg.current_pc, "local")
+        self.assertEqual(cfg.ssh_hosts, [])
+        cfg = Config(
+            ssh_hosts=[{"name": "work", "user_host": "user@example.test", "port": 22}],
+            current_pc="work",
+        )
+        self.assertEqual(cfg.get_ssh_host("work")["user_host"], "user@example.test")
+        self.assertEqual(cfg.current_pc, "work")
+
+    def test_ssh_command_uses_batch_mode_and_worker(self) -> None:
+        command = _host_command(
+            {"name": "work", "user_host": "user@example.test", "port": 2222, "python": "py -3"}
+        )
+        self.assertEqual(command[0], "ssh")
+        self.assertIn("2222", command)
+        self.assertIn("BatchMode=yes", command)
+        self.assertIn("nai.remote_worker", command[-1])
+        self.assertIn("py -3", command[-1])
 
 
 class TestTools(unittest.TestCase):

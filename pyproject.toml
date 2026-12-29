@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "nai-mac"
-version = "0.1.0"
-description = "AI-агент для управления macOS (аналог Claude Code / Codex) через провайдер Pollinations"
+version = "0.2.0"
+description = "AI-агент для управления локальным и SSH ПК через провайдер Pollinations"
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [

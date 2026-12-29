@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+import re
+import shlex
 import sys
 
 from rich.console import Console
@@ -11,6 +13,7 @@ from rich.table import Table
 
 from . import __version__
 from .agent import Agent
+from .changes import show_new_changes
 from .config import Config
 from .pollinations import resolve_model_name
 from .voice import listen_once, speak
@@ -23,9 +26,9 @@ def show_banner(config: Config) -> None:
     slots_count = len(config.slots or [])
     console.print(
         Panel(
-            f"[bold cyan]nAI v{__version__}[/bold cyan] — AI-агент управления macOS / Windows через [bold]Pollinations[/bold]\n"
-            f"Модель: [yellow]{config.model}[/yellow]  |  Режим: {mode}  |  Слотов: [cyan]{slots_count}[/cyan]\n"
-            f"Команды: [dim]/models, /model <№|имя>, /slots, /slot <1-5> <url>, /auto, /clear, /help, /exit[/dim]",
+            f"[bold cyan]nAI v{__version__}[/bold cyan] — AI-агент управления локальным и SSH ПК через [bold]Pollinations[/bold]\n"
+            f"Модель: [yellow]{config.model}[/yellow]  |  Режим: {mode}  |  Слотов: [cyan]{slots_count}[/cyan]  |  Целевой ПК: [cyan]{config.current_pc}[/cyan]\n"
+            f"Команды: [dim]/models, /model <№|имя>, /slots, /slot <1-5> <url>, /pcs, /pc, /new, /auto, /clear, /help, /exit[/dim]",
             border_style="cyan",
         )
     )
@@ -57,6 +60,113 @@ def show_slots(agent: Agent) -> None:
         table.add_row(str(idx), url + marker)
     console.print(table)
     console.print("[dim]Изменить слот: /slot <1-5> <url>, например: /slot 3 http://127.0.0.1:8080/v1[/dim]")
+
+
+def show_pcs(agent: Agent) -> None:
+    """Показать локальный ПК и явно добавленные SSH-хосты."""
+    table = Table(title="Целевые ПК nAI", border_style="cyan")
+    table.add_column("ПК", style="bold yellow")
+    table.add_column("Адрес / режим", style="white")
+    table.add_column("Текущий", style="green")
+    current = agent.config.current_pc
+    table.add_row("local", "Локальный компьютер", "◀" if current == "local" else "")
+    for host in agent.config.ssh_hosts or []:
+        name = str(host.get("name", ""))
+        os_name = f", {host['os']}" if host.get("os") else ""
+        address = f"{host.get('user_host', '')}:{host.get('port', 22)} (SSH{os_name})"
+        table.add_row(name, address, "◀" if current == name else "")
+    console.print(table)
+    console.print(
+        "[dim]/pc <имя|local> — выбрать ПК; /pc add <имя> <user@host> [port] [python] [os] — добавить SSH-хост[/dim]"
+    )
+
+
+def handle_pc_command(arg: str, agent: Agent) -> None:
+    """Обработать /pc без автоматического подключения к удалённому хосту."""
+    if not arg:
+        show_pcs(agent)
+        return
+    try:
+        sub = shlex.split(arg)
+    except ValueError as exc:
+        console.print(f"[yellow]Ошибка разбора команды: {exc}[/yellow]")
+        return
+    if not sub:
+        show_pcs(agent)
+        return
+    action = sub[0].lower()
+
+    if action == "add":
+        if len(sub) not in {3, 4, 5, 6}:
+            console.print(
+                "[yellow]Использование: /pc add <имя> <user@host> [port] [python] [os][/yellow]"
+            )
+            return
+        name, user_host = sub[1], sub[2]
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+", name):
+            console.print("[yellow]Имя ПК может содержать только латинские буквы, цифры, . _ -[/yellow]")
+            return
+        if "@" not in user_host or any(char.isspace() for char in user_host):
+            console.print("[yellow]Адрес должен быть в формате user@host или user@IP.[/yellow]")
+            return
+        if agent.config.get_ssh_host(name) is not None:
+            console.print(f"[yellow]ПК с именем '{name}' уже добавлен.[/yellow]")
+            return
+        port = 22
+        if len(sub) >= 4:
+            try:
+                port = int(sub[3])
+            except ValueError:
+                console.print("[yellow]Порт SSH должен быть числом.[/yellow]")
+                return
+            if not 1 <= port <= 65535:
+                console.print("[yellow]Порт SSH должен быть от 1 до 65535.[/yellow]")
+                return
+        host: dict = {"name": name, "user_host": user_host, "port": port}
+        if len(sub) >= 5:
+            host["python"] = sub[4]
+        if len(sub) == 6:
+            os_name = sub[5].lower()
+            if os_name not in {"macos", "windows", "linux"}:
+                console.print("[yellow]ОС: macos, windows или linux.[/yellow]")
+                return
+            host["os"] = os_name
+        agent.config.ssh_hosts = [*(agent.config.ssh_hosts or []), host]
+        agent.config.save()
+        console.print(
+            f"[green]✓ SSH-хост '{name}' добавлен: {user_host}:{port}.[/green]\n"
+            "На удалённом ПК установите nAI и зависимости. Подключение: /pc " + name
+        )
+        return
+
+    if action == "remove":
+        if len(sub) != 2 or sub[1] == "local":
+            console.print("[yellow]Использование: /pc remove <имя SSH-хоста>[/yellow]")
+            return
+        name = sub[1]
+        if agent.config.get_ssh_host(name) is None:
+            console.print(f"[yellow]SSH-хост '{name}' не найден.[/yellow]")
+            return
+        agent.config.ssh_hosts = [
+            host for host in (agent.config.ssh_hosts or []) if host.get("name") != name
+        ]
+        if agent.config.current_pc == name:
+            agent.set_target("local")
+        else:
+            agent.config.save()
+        console.print(f"[green]✓ SSH-хост '{name}' удалён.[/green]")
+        return
+
+    target = arg.strip()
+    if target != "local" and agent.config.get_ssh_host(target) is None:
+        console.print(f"[yellow]ПК '{target}' не найден. Сначала добавьте его через /pc add.[/yellow]")
+        return
+    try:
+        agent.set_target(target)
+    except ValueError as exc:
+        console.print(f"[yellow]{exc}[/yellow]")
+        return
+    console.print(f"[green]✓ Целевой ПК: {target}. История чата очищена.[/green]")
 
 
 def run_self_update() -> None:
@@ -139,7 +249,7 @@ def run_jarvis_mode(agent: Agent) -> None:
     console.print(
         Panel(
             "[bold magenta]РЕЖИМ ДЖАРВИСА АКТИВИРОВАН[/bold magenta]\n"
-            "Вижу экран, управляю всем компьютером и отвечаю голосом.\n"
+            "Вижу экран выбранного ПК, управляю им и отвечаю голосом.\n"
             "[dim]Напишите/скажите 'стоп' или нажмите Ctrl+C для выхода.[/dim]",
             border_style="magenta",
         )
@@ -176,10 +286,14 @@ def show_help() -> None:
     table.add_row("/model <№|имя>", "Сменить модель по номеру, простому имени или id")
     table.add_row("/slots", "Показать 5 слотов / портов с авто-переключением при ошибках")
     table.add_row("/slot <1-5> <url>", "Задать URL/порт для выбранного слота (1..5)")
+    table.add_row("/pcs", "Показать локальный ПК и добавленные SSH-хосты")
+    table.add_row("/pc <имя|local>", "Выбрать ПК; /pc add <name> <user@host> [port] [python] [os] / remove")
+    table.add_row("/new", "Показать changelog и diff старой/новой версии")
     table.add_row("/auto", "Включить/выключить авто-выполнение команд без подтверждения")
     table.add_row("/voice", "Включить/выключить озвучку ответов (режим Джарвиса)")
     table.add_row("/see <вопрос>", "Сделать скриншот экрана и отправить его модели")
-    table.add_row("/live", "Запустить Live-режим Джарвиса (видит экран + отвечает голосом)")
+    table.add_row("/live", "Голосовой диалог с озвучкой ответов без скриншотов")
+    table.add_row("/jarvis", "Экран + голос + управление выбранным ПК")
     table.add_row("/update", "Обновить nAI с GitHub (git pull + pip install -e .)")
     table.add_row("/clear", "Очистить историю диалога")
     table.add_row("/help", "Показать эту справку")
@@ -219,6 +333,12 @@ def handle_command(line: str, agent: Agent) -> bool:
             console.print(f"[green]✓ Модель переключена на:[/green] [bold yellow]{resolved}[/bold yellow]")
     elif cmd == "/slots":
         show_slots(agent)
+    elif cmd == "/pcs":
+        show_pcs(agent)
+    elif cmd == "/pc":
+        handle_pc_command(arg, agent)
+    elif cmd == "/new":
+        show_new_changes(console)
     elif cmd == "/slot":
         sub = arg.split(maxsplit=1)
         if len(sub) != 2 or not sub[0].isdigit():
@@ -259,6 +379,7 @@ def handle_command(line: str, agent: Agent) -> bool:
         agent.config.slots = ["http://127.0.0.1:8080/v1"]
         agent.config.base_url = "http://127.0.0.1:8080/v1"
         agent.set_model("qwen2.5-coder-0.5b")
+        agent.set_target("local")
         agent.clear()
         console.print(
             "[bold green]✓ Режим /ownermac активирован:[/bold green] "
@@ -278,7 +399,7 @@ def handle_command(line: str, agent: Agent) -> bool:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="nai",
-        description="nAI — AI-агент управления macOS через провайдер Pollinations",
+        description="nAI — AI-агент управления локальным и SSH ПК через провайдер Pollinations",
     )
     parser.add_argument("-p", "--prompt", help="Выполнить одну задачу и выйти.")
     parser.add_argument("-m", "--model", help="Модель Pollinations (например openai, claude, deepseek).")

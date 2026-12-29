@@ -6,6 +6,7 @@ import json
 import os
 from dataclasses import asdict, dataclass
 from pathlib import Path
+from typing import Any
 
 CONFIG_DIR = Path.home() / ".nai"
 CONFIG_PATH = CONFIG_DIR / "config.json"
@@ -56,10 +57,31 @@ class Config:
     auto_approve: bool = False
     max_steps: int = 25
     temperature: float = 0.2
+    # SSH-хосты добавляются явно пользователем. Пароли не сохраняются.
+    ssh_hosts: list[dict[str, Any]] | None = None
+    current_pc: str = "local"
 
     def __post_init__(self) -> None:
         if not self.slots or len(self.slots) == 0:
             self.slots = list(DEFAULT_SLOTS)
+        if self.ssh_hosts is None:
+            self.ssh_hosts = []
+        self.ssh_hosts = [
+            dict(host)
+            for host in self.ssh_hosts
+            if isinstance(host, dict) and host.get("name")
+        ]
+        if self.current_pc != "local" and not any(
+            host.get("name") == self.current_pc for host in self.ssh_hosts
+        ):
+            self.current_pc = "local"
+
+    def get_ssh_host(self, name: str) -> dict[str, Any] | None:
+        """Найти явно добавленный SSH-хост по его короткому имени."""
+        return next(
+            (host for host in (self.ssh_hosts or []) if host.get("name") == name),
+            None,
+        )
 
     @classmethod
     def load(cls) -> "Config":
@@ -72,6 +94,12 @@ class Config:
 
         raw_slots = data.get("slots")
         slots = list(raw_slots) if isinstance(raw_slots, list) and raw_slots else list(DEFAULT_SLOTS)
+        raw_ssh_hosts = data.get("ssh_hosts", [])
+        ssh_hosts = (
+            [dict(host) for host in raw_ssh_hosts if isinstance(host, dict) and host.get("name")]
+            if isinstance(raw_ssh_hosts, list)
+            else []
+        )
 
         cfg = cls(
             model=os.getenv("POLLINATIONS_MODEL") or data.get("model", DEFAULT_MODEL),
@@ -82,6 +110,8 @@ class Config:
             auto_approve=bool(data.get("auto_approve", False)),
             max_steps=int(data.get("max_steps", 25)),
             temperature=float(data.get("temperature", 0.2)),
+            ssh_hosts=ssh_hosts,
+            current_pc=str(data.get("current_pc", "local")),
         )
         return cfg
 
