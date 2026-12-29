@@ -26,6 +26,7 @@ _CHANGED_PATHS = (
     "nai/changes.py",
     "nai/remote.py",
     "nai/remote_worker.py",
+    "nai/training.py",
     "tests/test_basic.py",
 )
 

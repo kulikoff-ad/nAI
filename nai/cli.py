@@ -16,6 +16,7 @@ from .agent import Agent
 from .changes import show_new_changes
 from .config import Config
 from .pollinations import resolve_model_name
+from .training import TrainingError, run_tests_only, run_training_and_tests
 from .voice import listen_once, speak
 
 console = Console()
@@ -167,6 +168,67 @@ def handle_pc_command(arg: str, agent: Agent) -> None:
         console.print(f"[yellow]{exc}[/yellow]")
         return
     console.print(f"[green]✓ Целевой ПК: {target}. История чата очищена.[/green]")
+
+
+def handle_train_command(arg: str) -> None:
+    """Скрытая команда для пользовательского скрипта обучения и тестов.
+
+    Команда намеренно не добавляется в show_help и banner.
+    """
+    try:
+        parts = shlex.split(arg)
+    except ValueError as exc:
+        console.print(f"[yellow]Ошибка разбора команды: {exc}[/yellow]")
+        return
+
+    if not parts:
+        console.print(
+            "[yellow]Использование: /train <script.py> ... или /train --test[/yellow]"
+        )
+        return
+
+    if parts == ["--test"]:
+        try:
+            code = run_tests_only()
+        except TrainingError as exc:
+            console.print(f"[bold red]Ошибка тестов:[/bold red] {exc}")
+            return
+        if code == 0:
+            console.print("[bold green]✓ Тесты пройдены.[/bold green]")
+        else:
+            console.print(f"[bold red]Тесты завершились с кодом {code}.[/bold red]")
+        return
+
+    if parts[0].startswith("-"):
+        console.print("[yellow]Неизвестный параметр. Используй /train <script.py> ... или /train --test.[/yellow]")
+        return
+
+    script, script_args = parts[0], parts[1:]
+    console.print(
+        Panel(
+            f"Будет запущен Python-скрипт:\n[bold yellow]{script}[/bold yellow]\n"
+            "После успешного обучения будут выполнены unit-тесты проекта.",
+            title="[bold yellow]Подтверждение обучения[/bold yellow]",
+            border_style="yellow",
+        )
+    )
+    try:
+        answer = console.input("Запустить обучение и тесты? [y/N]: ").strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        return
+    if answer not in {"y", "yes", "д", "да"}:
+        console.print("[yellow]Обучение отменено.[/yellow]")
+        return
+
+    try:
+        code = run_training_and_tests(script, script_args)
+    except TrainingError as exc:
+        console.print(f"[bold red]Ошибка обучения:[/bold red] {exc}")
+        return
+    if code == 0:
+        console.print("[bold green]✓ Обучение и тесты завершены успешно.[/bold green]")
+    else:
+        console.print(f"[bold red]Процесс завершился с кодом {code}.[/bold red]")
 
 
 def run_self_update() -> None:
@@ -374,6 +436,8 @@ def handle_command(line: str, agent: Agent) -> bool:
         run_live_mode(agent)
     elif cmd == "/jarvis":
         run_jarvis_mode(agent)
+    elif cmd == "/train":
+        handle_train_command(arg)
     elif cmd == "/ownermac":
         agent.fast_local = True
         agent.config.slots = ["http://127.0.0.1:8080/v1"]

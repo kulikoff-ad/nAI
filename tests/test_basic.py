@@ -1,14 +1,16 @@
 """Базовые юнит-тесты для nAI."""
 
+import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from nai.agent import build_fast_local_prompt, build_system_prompt
 from nai.config import Config
 from nai.remote import _host_command
 from nai.safety import is_catastrophic_command
+from nai.training import TrainingError, run_training_and_tests
 from nai.tools import TOOL_REGISTRY, TOOL_SCHEMAS, edit_file, read_file, write_file
 
 
@@ -53,6 +55,36 @@ class TestTargetsAndChanges(unittest.TestCase):
         self.assertIn("BatchMode=yes", command)
         self.assertIn("nai.remote_worker", command[-1])
         self.assertIn("py -3", command[-1])
+
+
+class TestHiddenTraining(unittest.TestCase):
+    def test_missing_training_script_is_rejected(self) -> None:
+        with self.assertRaises(TrainingError):
+            run_training_and_tests("/definitely/missing/train.py")
+
+    @patch("nai.training.subprocess.run")
+    def test_successful_training_runs_tests(self, run_mock: MagicMock) -> None:
+        run_mock.side_effect = [MagicMock(returncode=0), MagicMock(returncode=0)]
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "train.py"
+            script.write_text("print('train')", encoding="utf-8")
+            code = run_training_and_tests(str(script), ["--epochs", "1"])
+        self.assertEqual(code, 0)
+        self.assertEqual(run_mock.call_count, 2)
+        training_command = run_mock.call_args_list[0].args[0]
+        self.assertEqual(training_command[0], sys.executable)
+        self.assertIn(str(script.resolve()), training_command)
+        self.assertIn("--epochs", training_command)
+
+    @patch("nai.training.subprocess.run")
+    def test_failed_training_skips_tests(self, run_mock: MagicMock) -> None:
+        run_mock.return_value = MagicMock(returncode=1)
+        with tempfile.TemporaryDirectory() as tmp:
+            script = Path(tmp) / "train.py"
+            script.write_text("raise SystemExit(1)", encoding="utf-8")
+            code = run_training_and_tests(str(script))
+        self.assertEqual(code, 1)
+        self.assertEqual(run_mock.call_count, 1)
 
 
 class TestTools(unittest.TestCase):
