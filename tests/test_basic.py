@@ -12,6 +12,7 @@ from nai.remote import _host_command
 from nai.safety import is_catastrophic_command
 from nai.training import TrainingError, run_training_and_tests
 from nai.tools import TOOL_REGISTRY, TOOL_SCHEMAS, edit_file, read_file, write_file
+from training.train import load_examples, resolve_target_modules
 
 
 class TestConfigAndSafety(unittest.TestCase):
@@ -85,6 +86,43 @@ class TestHiddenTraining(unittest.TestCase):
             code = run_training_and_tests(str(script))
         self.assertEqual(code, 1)
         self.assertEqual(run_mock.call_count, 1)
+
+
+class TestTrainingData(unittest.TestCase):
+    def test_bundled_training_data_is_valid(self) -> None:
+        root = Path(__file__).resolve().parent.parent
+        train = load_examples(root / "training" / "data" / "train.jsonl")
+        validation = load_examples(root / "training" / "data" / "validation.jsonl")
+        self.assertGreaterEqual(len(train), 5)
+        self.assertGreaterEqual(len(validation), 1)
+        for example in train + validation:
+            self.assertIn("messages", example)
+            self.assertEqual(example["messages"][-1]["role"], "assistant")
+
+    def test_lora_target_modules_can_be_detected(self) -> None:
+        class FakeModel:
+            def named_modules(self):
+                return [("model", object()), ("model.q_proj", object()), ("model.query_key_value", object())]
+
+        self.assertEqual(
+            resolve_target_modules(FakeModel(), None),
+            ["q_proj", "query_key_value"],
+        )
+        self.assertEqual(
+            resolve_target_modules(FakeModel(), "q_proj, v_proj"),
+            ["q_proj", "v_proj"],
+        )
+
+    def test_instruction_output_format_is_supported(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "data.jsonl"
+            path.write_text(
+                '{"instruction":"Привет","output":"Привет!"}\n',
+                encoding="utf-8",
+            )
+            examples = load_examples(path)
+        self.assertEqual(examples[0]["messages"][0]["role"], "user")
+        self.assertEqual(examples[0]["messages"][1]["content"], "Привет!")
 
 
 class TestTools(unittest.TestCase):

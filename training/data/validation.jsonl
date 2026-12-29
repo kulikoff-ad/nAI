@@ -1,0 +1,2 @@
+{"instruction":"Напиши функцию на JavaScript, которая складывает два числа.","output":"function add(a, b) { return a + b; }"}
+{"instruction":"Покажи текущую директорию в терминале macOS.","output":"CMD: pwd"}

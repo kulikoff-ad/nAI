@@ -4,3 +4,5 @@ __pycache__/
 .nai/
 .pytest_cache/
 .mypy_cache/
+training/output/
+training/outputs/

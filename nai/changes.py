@@ -27,6 +27,11 @@ _CHANGED_PATHS = (
     "nai/remote.py",
     "nai/remote_worker.py",
     "nai/training.py",
+    "training/train.py",
+    "training/README.md",
+    "training/data/train.jsonl",
+    "training/data/validation.jsonl",
+    "requirements-training.txt",
     "tests/test_basic.py",
 )
 

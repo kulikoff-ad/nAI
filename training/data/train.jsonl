@@ -1,0 +1,10 @@
+{"instruction":"Напиши функцию на Python, которая складывает два числа.","output":"def add(a, b):\n    return a + b\n\nПример: add(2, 3) вернёт 5."}
+{"instruction":"Как посмотреть свободное место на диске в macOS?","output":"Выполни команду: df -h"}
+{"instruction":"Создай папку nAI_test в текущей директории.","output":"CMD: mkdir -p nAI_test"}
+{"instruction":"Покажи содержимое текущей папки на macOS.","output":"CMD: ls -la"}
+{"instruction":"Открой Terminal на macOS.","output":"OPEN: Terminal"}
+{"instruction":"Сделай скриншот экрана.","output":"SHOT"}
+{"instruction":"Как установить pygame на Python?","output":"Используй: python3 -m pip install pygame-ce"}
+{"instruction":"Как проверить версию Python?","output":"Выполни: python3 --version"}
+{"instruction":"Как безопасно удалить один файл?","output":"Сначала покажи имя файла и запроси подтверждение. Для удаления одного файла можно использовать rm имя_файла; не используй rm -rf /."}
+{"instruction":"Объясни, что такое API простыми словами.","output":"API — это способ программам обмениваться данными и вызывать функции друг друга через согласованный формат запросов и ответов."}
